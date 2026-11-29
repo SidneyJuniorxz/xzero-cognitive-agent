@@ -42,7 +42,7 @@ flowchart LR
 
 ---
 
-## 2. Núcleo Android (`app/src/main/java/com/xzero/agentephone/`)
+## 2. Núcleo Android (`app/src/main/java/com/xzero/agent/`)
 
 ### 2.1 Ciclo de Vida, Bolha e Avatar (`BubbleService.kt`, `XenonSpriteView.kt`)
 - **Foreground Service (`microphone|camera|specialUse`):** mantém escuta de voz contínua, renderização do mascote Xenon e servidor local `:3030`.
