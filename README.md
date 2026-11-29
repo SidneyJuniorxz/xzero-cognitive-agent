@@ -8,7 +8,7 @@
 
 **Android / Kotlin · AccessibilityService · Node.js · MCP · Memória híbrida · Sensor Fusion**
 
-[Começar](#-quickstart--começando-em-5-minutos) · [Arquitetura](#-arquitetura-dos-mcps-e-do-second-brain-como-eu-conectei-e-o-que-você-precisa-ter) · [Recursos](#-por-que-este-repositório-existe-o-que-há-de-novo-para-o-mundo-da-ia) · [Documentação técnica](docs/ARQUITETURA_TECNICA.md) · [Contribuir](#-contribua-com-este-sonho)
+[Começar](#-quickstart--começando-em-5-minutos) · [Controle por ADB](#-controle-por-adb--dirigindo-o-agente-pelo-terminal) · [Arquitetura](#-arquitetura-dos-mcps-e-do-second-brain-como-eu-conectei-e-o-que-você-precisa-ter) · [Recursos](#-por-que-este-repositório-existe-o-que-há-de-novo-para-o-mundo-da-ia) · [Documentação técnica](docs/ARQUITETURA_TECNICA.md) · [Contribuir](#-contribua-com-este-sonho)
 
 </div>
 
@@ -192,7 +192,8 @@ Você pode usar este projeto como base para:
 
 ### 1. Pré-requisitos
 - Android SDK (API 34/35) + JDK 17+
-- Aparelho Android (API 26+, recomendado Android 12–15) com **Depuração USB / Wi-Fi ADB** ativa
+- Aparelho Android **API 29+ (Android 10)**, recomendado Android 12–15, com **Depuração USB / Wi-Fi ADB** ativa
+  <br><sub>O `minSdk` do projeto é 29 (`app/build.gradle.kts`); o APK não instala em Android 8 ou 9.</sub>
 - Node.js 18+ (opcional, para rodar o Dashboard Web `:3028` e o MCP Hub `:3029`)
 
 ### 2. Personalize o Seu Perfil
@@ -213,10 +214,51 @@ Edite o arquivo [`app/src/main/assets/persona/USER_PROFILE.md`](app/src/main/ass
 ./gradlew assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
-> **Permissões recomendadas via ADB para auto-recuperação (`HealthMonitor`):**
-> ```bash
-> adb shell pm grant com.xzero.agent android.permission.WRITE_SECURE_SETTINGS
-> ```
+
+#### 4.1 Libere as permissões via ADB
+
+Primeiro o `WRITE_SECURE_SETTINGS`, que é o que permite ao `HealthMonitor` se auto-recuperar **e** o que deixa os dois comandos seguintes funcionarem:
+
+```bash
+adb shell pm grant com.xzero.agent android.permission.WRITE_SECURE_SETTINGS
+```
+
+Agora ligue os serviços de sistema de que o agente depende. Sem o `AccessibilityService` ele não enxerga nem age na tela; sem o overlay o avatar Xenon não aparece:
+
+```bash
+# Acessibilidade — ler a árvore da tela e agir na interface
+adb shell settings put secure enabled_accessibility_services \
+  com.xzero.agent/com.xzero.agent.AgentAccessibilityService
+adb shell settings put secure accessibility_enabled 1
+
+# Overlay flutuante — bolha e avatar Xenon por cima dos outros apps
+adb shell appops set com.xzero.agent SYSTEM_ALERT_WINDOW allow
+
+# Leitura de notificações (ProactiveWatcher e respostas via RemoteInput)
+adb shell settings put secure enabled_notification_listeners \
+  com.xzero.agent/com.xzero.agent.NotifListener
+
+# Manter o agente vivo em segundo plano
+adb shell dumpsys deviceidle whitelist +com.xzero.agent
+```
+
+Permissões de runtime (ou conceda pela tela do app, se preferir):
+
+```bash
+adb shell pm grant com.xzero.agent android.permission.RECORD_AUDIO
+adb shell pm grant com.xzero.agent android.permission.CAMERA
+adb shell pm grant com.xzero.agent android.permission.POST_NOTIFICATIONS
+adb shell pm grant com.xzero.agent android.permission.READ_CONTACTS
+adb shell pm grant com.xzero.agent android.permission.ACCESS_FINE_LOCATION
+```
+
+#### 4.2 Confira se subiu
+
+```bash
+adb shell am broadcast -a com.xzero.agent.HEALTH -n com.xzero.agent/.AdbReceiver
+```
+
+Deve voltar um JSON do `HealthMonitor`. Se vier `AgentAccessibilityService desconectado`, revise o passo da acessibilidade acima — em alguns fabricantes é preciso ainda abrir **Configurações → Acessibilidade** e confirmar o serviço na mão.
 
 ### 5. (Opcional) Inicie o Painel de Observabilidade e o Hub MCP no Computador
 ```bash
@@ -224,6 +266,73 @@ cp .env.mcp.example .env.mcp
 node dashboard/server.js          # Painel Web em http://127.0.0.1:3028
 node mcp/xzero_mcp_server.js --http 3029  # Hub MCP Machine-to-Phone em http://127.0.0.1:3029
 ```
+
+O celular não alcança o `127.0.0.1` do seu computador sozinho. Faça o túnel reverso — é o `ADB Reverse tcp:3029` do diagrama acima:
+
+```bash
+adb reverse tcp:3029 tcp:3029   # Hub MCP
+adb reverse tcp:3028 tcp:3028   # Painel de observabilidade (opcional)
+```
+
+O `adb reverse` cai a cada reconexão do cabo ou do Wi-Fi ADB; rode de novo quando o aparelho voltar.
+
+---
+
+## 🔧 Controle por ADB — Dirigindo o Agente pelo Terminal
+
+Todo o agente é operável por broadcast, **sem recompilar e sem mexer na tela**. O receptor (`AdbReceiver.kt`) é protegido pela permissão `DUMP`, então só o shell do ADB consegue falar com ele — nenhum outro app instalado alcança essas ações.
+
+Duas regras que valem para todos os comandos:
+
+- **`-n com.xzero.agent/.AdbReceiver` é obrigatório.** Desde o Android 8 broadcasts implícitos não chegam a receptores declarados no manifesto.
+- **A resposta volta no `resultData`**, que o `am broadcast` imprime como `Broadcast completed: result=0, data="..."`.
+
+```bash
+# Mandar uma tarefa para o agente
+adb shell am broadcast -a com.xzero.agent.ASK -n com.xzero.agent/.AdbReceiver \
+  --es text "abrir as configurações de bateria"
+
+# Ver exatamente a árvore de acessibilidade que o agente está lendo agora
+adb shell am broadcast -a com.xzero.agent.SCREEN_TREE -n com.xzero.agent/.AdbReceiver
+
+# Injetar contexto no meio de uma tarefa já em andamento (o mesmo que o /btw por voz)
+adb shell am broadcast -a com.xzero.agent.BTW -n com.xzero.agent/.AdbReceiver \
+  --es text "na verdade era o modo economia, não o modo avião"
+
+# Configurar a chave do LLM sem abrir o app
+adb shell am broadcast -a com.xzero.agent.CONFIG -n com.xzero.agent/.AdbReceiver \
+  --es gemini_key SUA_CHAVE --es primary gemini
+```
+
+### Ações disponíveis
+
+| Ação | Extras | O que faz |
+| :--- | :--- | :--- |
+| `ASK` | `--es text` | Envia uma tarefa ao agente. |
+| `BTW` | `--es text` | Injeta contexto na tarefa em andamento sem perder os passos já feitos. |
+| `WAKE` | `--es text` | Processa um texto como se fosse transcrição da wake word. |
+| `LISTEN` | — | Ativa a escuta, como o gatilho do assistente. |
+| `BARGE_IN` | — | Interrompe o TTS em andamento. |
+| `SCREEN_TREE` | — | Devolve `{package, formatted_tree}` da tela atual. |
+| `HEALTH` | `--ez heal` | Diagnóstico do `HealthMonitor`; com `heal=true` tenta se recuperar. |
+| `RECOVER` | — | Força recuperação da UI (fecha ANR, reativa acessibilidade). |
+| `TRAJECTORY` | `--es session_id` | Lista sessões ou despeja a trajetória de uma delas. |
+| `CHECKPOINT` | `--es op` `status\|clear` | Estado da retomada de tarefa pós-crash. |
+| `GRAPH` | `--es op` `summary\|json\|query\|upsert_fact\|add_route\|rlhf\|reload` | Lê e escreve na memória grafo-vetorial, inclui injetar rota campeã e feedback humano. |
+| `RULES` | `--es op` `list\|json\|add\|update\|toggle\|remove` | Guardrails `BLOCK` / `CONFIRM` / `BEHAVIOR_PROMPT` por app e palavra-chave. |
+| `WATCHES` | `--es op` `list\|json\|add\|remove` | Vigias proativos sobre notificações. |
+| `INITIATIVE` | `--es op` `status\|on\|off\|tick\|diario\|scan_storage\|critical_check\|research` | Co-piloto proativo: força um ciclo, lê o diário do dia, varre arquivos grandes. |
+| `PERSONA` | `--es op` `status\|show\|prompt\|reload\|reset`, `--es file` | Edita `USER_PROFILE.md` / `PERSONALITY.md` em runtime, sem recompilar. |
+| `MCP` | `--es op` `list\|json\|add\|sync\|call\|remove\|reload` | Gerencia e chama os servidores MCP conectados. |
+| `EXEC_TOOL` | `--es action`, `--es args_json` | Executa diretamente qualquer uma das ferramentas nativas do `Agent.kt`. |
+| `CONFIG` | chaves de LLM, `primary`, `wake_word`, `speak`, `sensor_mode`, sensores | Configura o agente sem abrir o app. |
+| `GET_CONFIG` | — | Despeja prefs, sensores, estado ambiente e MCP em JSON. |
+| `AMBIENT_STATUS` | — | Estado do contexto ambiental e dos MCPs. |
+| `AUDIO` | `--es op` `status\|reset\|offset\|voiceprint_reset\|gate` | Telemetria e calibração do VAD / wake word. |
+| `VOICE` | `--es op` `list\|set\|pin\|say` | Perfil de voz (`jarvis`, `natural`, `fast`) e teste de fala. |
+| `ANIMATE` | `--es anim`, `--es speech`, `--ei target_x` | Dispara animação do avatar Xenon. |
+| `SHAKE` | — | Simula o gesto de chacoalhar (arma o `/btw`). |
+| `PICKUP` | — | Simula pegar o celular da mesa (boost de sensores). |
 
 ---
 
