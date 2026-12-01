@@ -8,6 +8,8 @@
 
 **Android / Kotlin · AccessibilityService · Node.js · MCP · Memória híbrida · Sensor Fusion**
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/sidneyjuniorxz-xzero-cognitive-agent-w2wqus?v=986fd05920de017cc10b1629b503d84b)](https://m8ven.ai/mcp/sidneyjuniorxz-xzero-cognitive-agent-w2wqus?s=readme)
+
 [Começar](#-quickstart--começando-em-5-minutos) · [Controle por ADB](#-controle-por-adb--dirigindo-o-agente-pelo-terminal) · [Arquitetura](#-arquitetura-dos-mcps-e-do-second-brain-como-eu-conectei-e-o-que-você-precisa-ter) · [Recursos](#-por-que-este-repositório-existe-o-que-há-de-novo-para-o-mundo-da-ia) · [Documentação técnica](docs/ARQUITETURA_TECNICA.md) · [Contribuir](#-contribua-com-este-sonho)
 
 </div>
